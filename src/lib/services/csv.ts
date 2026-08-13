@@ -132,7 +132,15 @@ export function workoutsFromCSV(text: string, exercises: Exercise[]): Workout[] 
 
 		let workout = workoutsByDate.get(date);
 		if (!workout) {
-			workout = { id: crypto.randomUUID(), date, startedAt: null, finishedAt: date, exercises: [] };
+			workout = {
+				id: crypto.randomUUID(),
+				date,
+				startedAt: null,
+				finishedAt: date,
+				pausedAt: null,
+				pausedTotal: 0,
+				exercises: []
+			};
 			workoutsByDate.set(date, workout);
 		}
 

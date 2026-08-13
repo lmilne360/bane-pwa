@@ -14,6 +14,14 @@
 	import { settings } from '$lib/stores/settings.svelte';
 	import { restTimer } from '$lib/stores/restTimer.svelte';
 	import { weightValue, toPounds, UNIT_ABBREVIATION } from '$lib/services/weight';
+	import {
+		elapsedSeconds,
+		pauseWorkout,
+		resumeWorkout,
+		isStaleWorkout,
+		lastLoggedSetTimestamp,
+		formatElapsed
+	} from '$lib/services/sessionClock';
 	import { CATEGORY_LABELS } from '$lib/types';
 	import {
 		exerciseGroups,
@@ -33,12 +41,16 @@
 	let loading = $state(true);
 	let showPicker = $state(false);
 	let search = $state('');
+	let now = $state(Date.now());
+	let hasCheckedStaleness = $state(false);
 
 	const map = $derived(exerciseMap($exercisesStore));
 	const unit = $derived(settings.weightUnit);
 	const ordered = $derived(workout ? orderedExercises(workout) : []);
 	const groups = $derived(exerciseGroups(ordered));
 	const letters = $derived(supersetLetters(groups));
+	const isPaused = $derived(workout?.pausedAt != null);
+	const elapsed = $derived(workout ? elapsedSeconds(workout, now) : 0);
 
 	$effect(() => {
 		let cancelled = false;
@@ -56,6 +68,32 @@
 		return () => {
 			cancelled = true;
 		};
+	});
+
+	// Single shared ticker driving both the session clock and the rest timer's
+	// reactive `now` — one interval, not two.
+	$effect(() => {
+		if (!workout) return;
+		function tick() {
+			now = Date.now();
+			restTimer.tick(now);
+			checkStaleness();
+		}
+		tick();
+		const interval = setInterval(tick, 250);
+		return () => clearInterval(interval);
+	});
+
+	// Recompute immediately on return from background — no catch-up animation.
+	$effect(() => {
+		function onVisibilityChange() {
+			if (document.visibilityState !== 'visible') return;
+			now = Date.now();
+			restTimer.tick(now);
+			checkStaleness();
+		}
+		document.addEventListener('visibilitychange', onVisibilityChange);
+		return () => document.removeEventListener('visibilitychange', onVisibilityChange);
 	});
 
 	async function persist() {
@@ -136,14 +174,52 @@
 		persist();
 	}
 
-	function toggleComplete(we: WorkoutExercise, set: { completed: boolean }) {
+	function toggleComplete(we: WorkoutExercise, set: SetEntry) {
 		set.completed = !set.completed;
 		if (set.completed) {
+			set.completedAt = new Date().toISOString();
 			const ex = we.exerciseId ? map.get(we.exerciseId) : undefined;
 			const seconds = ex?.restDuration ?? settings.defaultRestSeconds;
 			restTimer.start(seconds, ex?.name ?? null);
+		} else {
+			set.completedAt = null;
+			restTimer.stop();
 		}
 		persist();
+	}
+
+	function togglePause() {
+		if (!workout) return;
+		const date = Date.now();
+		if (isPaused) {
+			resumeWorkout(workout, date);
+			restTimer.resume(date);
+		} else {
+			pauseWorkout(workout, date);
+			restTimer.pause(date);
+		}
+		now = date;
+		persist();
+	}
+
+	/** Surfaces the "still working out?" prompt once per session past the stale threshold. */
+	function checkStaleness() {
+		if (!workout || hasCheckedStaleness || !isStaleWorkout(workout, now)) return;
+		hasCheckedStaleness = true;
+		if (
+			confirm('This workout has been running for a while. End it at your last logged set, or keep going?')
+		) {
+			endStaleWorkout();
+		}
+	}
+
+	/** Ends a stale session at its last logged set's timestamp rather than the moment it was reopened. */
+	async function endStaleWorkout() {
+		if (!workout) return;
+		workout.finishedAt = lastLoggedSetTimestamp(workout) ?? workout.startedAt ?? new Date().toISOString();
+		await persist();
+		restTimer.stop();
+		goto('/workouts');
 	}
 
 	function setWeight(set: { weight: number }, displayValue: string) {
@@ -187,6 +263,19 @@
 	<h1 style="font-size:20px">Active Workout</h1>
 	<button class="btn-ghost" onclick={finish} style="color:var(--green)">Finish</button>
 </header>
+
+{#if workout}
+	<div class="session-clock">
+		<span class="clock-time" class:paused={isPaused}>{formatElapsed(elapsed)}</span>
+		<button
+			class="btn-ghost"
+			onclick={togglePause}
+			aria-label={isPaused ? 'Resume workout' : 'Pause workout'}
+		>
+			{isPaused ? '▶ Resume' : '⏸ Pause'}
+		</button>
+	</div>
+{/if}
 
 <div class="page stack">
 	{#if loading}
@@ -341,6 +430,22 @@
 {/if}
 
 <style>
+	.session-clock {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 8px 16px;
+		background: var(--surface);
+		border-bottom: 1px solid var(--border);
+	}
+	.clock-time {
+		font-size: 22px;
+		font-weight: 800;
+		font-variant-numeric: tabular-nums;
+	}
+	.clock-time.paused {
+		color: var(--text-dim);
+	}
 	.exercise {
 		display: flex;
 		flex-direction: column;

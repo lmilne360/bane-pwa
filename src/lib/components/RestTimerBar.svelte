@@ -9,19 +9,25 @@
 </script>
 
 {#if restTimer.isRunning}
-	<div class="rest-bar" role="status">
+	{@const isDone = restTimer.remaining === 0}
+	{@const urgent = !isDone && restTimer.remaining < 10}
+	<div class="rest-bar" class:urgent role="status">
 		<div class="progress" style:width={`${restTimer.progress * 100}%`}></div>
 		<div class="rest-content">
 			<div class="rest-info">
 				<span class="rest-time">{fmt(restTimer.remaining)}</span>
 				<span class="rest-label">
-					{restTimer.remaining === 0 ? 'Rest complete' : `Rest${restTimer.exerciseName ? ` · ${restTimer.exerciseName}` : ''}`}
+					{isDone ? 'Rest complete' : `Rest${restTimer.exerciseName ? ` · ${restTimer.exerciseName}` : ''}`}
 				</span>
 			</div>
 			<div class="rest-actions">
-				<button class="btn btn-sm" onclick={() => restTimer.extend(30)}>+30s</button>
-				<button class="btn btn-sm btn-accent" onclick={() => restTimer.stop()}>
-					{restTimer.remaining === 0 ? 'Done' : 'Skip'}
+				<button class="btn btn-sm" disabled={isDone} onclick={() => restTimer.extend(-15)}>−15s</button>
+				<button class="btn btn-sm" onclick={() => restTimer.extend(15)}>+15s</button>
+				<button
+					class="btn btn-sm btn-accent"
+					onclick={() => (isDone ? restTimer.stop() : restTimer.skip())}
+				>
+					{isDone ? 'Done' : 'Skip'}
 				</button>
 			</div>
 		</div>
@@ -46,6 +52,12 @@
 		inset: 0 auto 0 0;
 		background: color-mix(in srgb, var(--accent) 26%, transparent);
 		transition: width 0.25s linear;
+	}
+	.rest-bar.urgent .progress {
+		background: color-mix(in srgb, var(--yellow) 32%, transparent);
+	}
+	.rest-bar.urgent .rest-time {
+		color: var(--yellow);
 	}
 	.rest-content {
 		position: relative;

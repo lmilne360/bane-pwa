@@ -20,7 +20,16 @@ import {
 // MARK: - Factories
 
 export function newSet(order: number, reps = 0, weight = 0): SetEntry {
-	return { id: crypto.randomUUID(), order, reps, weight, completed: false, isWarmup: false, rpe: null };
+	return {
+		id: crypto.randomUUID(),
+		order,
+		reps,
+		weight,
+		completed: false,
+		isWarmup: false,
+		rpe: null,
+		completedAt: null
+	};
 }
 
 export function newWorkoutExercise(order: number, exerciseId: string | null): WorkoutExercise {
@@ -29,7 +38,15 @@ export function newWorkoutExercise(order: number, exerciseId: string | null): Wo
 
 export function newEmptyWorkout(): Workout {
 	const now = new Date().toISOString();
-	return { id: crypto.randomUUID(), date: now, startedAt: now, finishedAt: null, exercises: [] };
+	return {
+		id: crypto.randomUUID(),
+		date: now,
+		startedAt: now,
+		finishedAt: null,
+		pausedAt: null,
+		pausedTotal: 0,
+		exercises: []
+	};
 }
 
 // MARK: - Exercises

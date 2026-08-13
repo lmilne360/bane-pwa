@@ -136,6 +136,8 @@ export interface SetEntry {
 	isWarmup: boolean;
 	/** Rate of Perceived Exertion (typically 6–10 in 0.5 steps), or null. */
 	rpe: number | null;
+	/** When this set was last marked complete; null while incomplete. Backs the "still working out?" stale-session prompt. */
+	completedAt: string | null;
 }
 
 /** An exercise performed within a workout, with its ordered sets. */
@@ -157,6 +159,12 @@ export interface Workout {
 	date: string;
 	startedAt: string | null;
 	finishedAt: string | null;
+	/** The instant the session was last paused; null while running. Combined with
+	 *  `pausedTotal` to derive elapsed time from timestamps rather than an
+	 *  accumulating counter. */
+	pausedAt: string | null;
+	/** Cumulative seconds spent paused so far, folded in whenever a pause ends. */
+	pausedTotal: number;
 	exercises: WorkoutExercise[];
 }
 
