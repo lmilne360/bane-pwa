@@ -17,6 +17,18 @@ import {
 	type SetTarget
 } from '$lib/services/progressiveOverload';
 
+// MARK: - Persistence helpers
+
+/**
+ * Callers often pass Svelte 5 `$state` proxies straight from component state.
+ * `structuredClone` throws `DataCloneError` on those (internal reactivity
+ * metadata isn't structured-cloneable), so round-trip through JSON instead —
+ * safe here since every persisted type is plain JSON-serializable data.
+ */
+function toPlain<T>(value: T): T {
+	return JSON.parse(JSON.stringify(value));
+}
+
 // MARK: - Factories
 
 export function newSet(order: number, reps = 0, weight = 0): SetEntry {
@@ -52,7 +64,7 @@ export function newEmptyWorkout(): Workout {
 // MARK: - Exercises
 
 export async function saveExercise(exercise: Exercise): Promise<void> {
-	await db.exercises.put(structuredClone(exercise));
+	await db.exercises.put(toPlain(exercise));
 }
 
 export async function deleteExercise(id: string): Promise<void> {
@@ -62,7 +74,7 @@ export async function deleteExercise(id: string): Promise<void> {
 // MARK: - Workouts
 
 export async function saveWorkout(workout: Workout): Promise<void> {
-	await db.workouts.put(structuredClone(workout));
+	await db.workouts.put(toPlain(workout));
 }
 
 export async function deleteWorkout(id: string): Promise<void> {
@@ -78,7 +90,7 @@ export async function activeWorkout(): Promise<Workout | undefined> {
 // MARK: - Routines
 
 export async function saveRoutine(routine: Routine): Promise<void> {
-	await db.routines.put(structuredClone(routine));
+	await db.routines.put(toPlain(routine));
 }
 
 export async function deleteRoutine(id: string): Promise<void> {
@@ -88,7 +100,7 @@ export async function deleteRoutine(id: string): Promise<void> {
 // MARK: - Measurements
 
 export async function saveMeasurement(m: BodyMeasurement): Promise<void> {
-	await db.measurements.put(structuredClone(m));
+	await db.measurements.put(toPlain(m));
 }
 
 export async function deleteMeasurement(id: string): Promise<void> {
