@@ -4,8 +4,7 @@
 	import { WARMUP_SCHEMES } from '$lib/services/warmup';
 	import { SELECTABLE_PLATES, BAR_PRESETS, formatPlate } from '$lib/services/plates';
 	import { WEEKDAYS, notificationsSupported, requestReminderPermission } from '$lib/services/reminders';
-	import { workoutsToCSV, workoutsFromCSV } from '$lib/services/csv';
-	import { db } from '$lib/db/db';
+	import { backup, BackupFormatError } from '$lib/db/backup';
 
 	let fileInput: HTMLInputElement | undefined = $state();
 	let csvFileInput: HTMLInputElement | undefined = $state();
@@ -55,26 +54,11 @@
 	}
 
 	async function exportData() {
-		const [exercises, workouts, routines, measurements] = await Promise.all([
-			db.exercises.toArray(),
-			db.workouts.toArray(),
-			db.routines.toArray(),
-			db.measurements.toArray()
-		]);
-		const payload = {
-			version: 1,
-			exportedAt: new Date().toISOString(),
-			exercises,
-			workouts,
-			routines,
-			measurements
-		};
-		downloadBlob(JSON.stringify(payload, null, 2), 'application/json', 'bane-lite-backup.json');
+		downloadBlob(await backup.exportJSON(), 'application/json', 'bane-lite-backup.json');
 	}
 
 	async function exportCSV() {
-		const [exercises, workouts] = await Promise.all([db.exercises.toArray(), db.workouts.toArray()]);
-		downloadBlob(workoutsToCSV(workouts, exercises), 'text/csv', 'bane-lite-workouts.csv');
+		downloadBlob(await backup.exportCSV(), 'text/csv', 'bane-lite-workouts.csv');
 	}
 
 	async function importCSVFile(e: Event) {
@@ -82,10 +66,7 @@
 		const file = input.files?.[0];
 		if (!file) return;
 		try {
-			const text = await file.text();
-			const exercises = await db.exercises.toArray();
-			const workouts = workoutsFromCSV(text, exercises);
-			await db.workouts.bulkPut(workouts);
+			await backup.importCSV(await file.text());
 			alert('Import complete.');
 		} catch {
 			alert('Could not import that file.');
@@ -99,15 +80,11 @@
 		const file = input.files?.[0];
 		if (!file) return;
 		try {
-			const text = await file.text();
-			const data = JSON.parse(text);
-			if (Array.isArray(data.exercises)) await db.exercises.bulkPut(data.exercises);
-			if (Array.isArray(data.workouts)) await db.workouts.bulkPut(data.workouts);
-			if (Array.isArray(data.routines)) await db.routines.bulkPut(data.routines);
-			if (Array.isArray(data.measurements)) await db.measurements.bulkPut(data.measurements);
+			await backup.importJSON(await file.text());
 			alert('Import complete.');
-		} catch {
-			alert("Could not import that file.");
+		} catch (err) {
+			const detail = err instanceof BackupFormatError ? `\n\n${err.message}` : '';
+			alert(`Could not import that file. Nothing was changed.${detail}`);
 		} finally {
 			input.value = '';
 		}
@@ -115,12 +92,7 @@
 
 	async function eraseAll() {
 		if (!confirm('Erase all data? This cannot be undone.')) return;
-		await Promise.all([
-			db.exercises.clear(),
-			db.workouts.clear(),
-			db.routines.clear(),
-			db.measurements.clear()
-		]);
+		await backup.eraseAll();
 	}
 </script>
 
