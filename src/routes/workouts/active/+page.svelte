@@ -4,27 +4,15 @@
 	import { exercisesStore, exerciseMap } from '$lib/db/queries';
 	import { saveWorkout } from '$lib/db/repository';
 	import { workoutLifecycle } from '$lib/db/workoutLifecycle';
-	import { newWorkoutExercise, newSet } from '$lib/services/workoutBuilder';
-	import type { Workout, WorkoutExercise, SetEntry, Exercise } from '$lib/types';
+	import type { Exercise, Workout, WorkoutExercise } from '$lib/types';
 	import { settings } from '$lib/stores/settings.svelte';
 	import { restTimer } from '$lib/stores/restTimer.svelte';
+	import { ActiveSession } from '$lib/stores/activeSession.svelte';
 	import { browserScheduler } from '$lib/platform/scheduler';
-	import { weightValue, toPounds, UNIT_ABBREVIATION } from '$lib/services/weight';
-	import {
-		elapsedSeconds,
-		pauseWorkout,
-		resumeWorkout,
-		isStaleWorkout,
-		formatElapsed
-	} from '$lib/services/sessionClock';
+	import { weightValue, UNIT_ABBREVIATION } from '$lib/services/weight';
+	import { elapsedSeconds, isStaleWorkout, formatElapsed } from '$lib/services/sessionClock';
 	import { CATEGORY_LABELS } from '$lib/types';
-	import {
-		exerciseGroups,
-		supersetLetters,
-		supersetWithNext,
-		leaveSuperset,
-		normalizeSupersets
-	} from '$lib/services/supersets';
+	import { exerciseGroups, supersetLetters } from '$lib/services/supersets';
 
 	interface SupersetBadge {
 		letter: string;
@@ -32,7 +20,7 @@
 		count: number;
 	}
 
-	let workout = $state<Workout | null>(null);
+	let session = $state.raw<ActiveSession | null>(null);
 	let loading = $state(true);
 	let showPicker = $state(false);
 	let search = $state('');
@@ -41,11 +29,22 @@
 
 	const map = $derived(exerciseMap($exercisesStore));
 	const unit = $derived(settings.weightUnit);
-	const ordered = $derived(workout ? orderedExercises(workout) : []);
+	const workout = $derived(session?.workout ?? null);
+	const ordered = $derived(session?.ordered ?? []);
 	const groups = $derived(exerciseGroups(ordered));
 	const letters = $derived(supersetLetters(groups));
-	const isPaused = $derived(workout?.pausedAt != null);
+	const isPaused = $derived(session?.isPaused ?? false);
 	const elapsed = $derived(workout ? elapsedSeconds(workout, now) : 0);
+
+	function openSession(w: Workout): ActiveSession {
+		return new ActiveSession(w, {
+			save: saveWorkout,
+			rest: restTimer,
+			exercise: (id) => map.get(id),
+			defaultRestSeconds: () => settings.defaultRestSeconds,
+			now: browserScheduler.now
+		});
+	}
 
 	$effect(() => {
 		let cancelled = false;
@@ -55,7 +54,7 @@
 				? await workoutLifecycle.startEmptyOrResume()
 				: await workoutLifecycle.active();
 			if (!cancelled) {
-				workout = w ?? null;
+				session = w ? openSession(w) : null;
 				loading = false;
 			}
 		})();
@@ -67,7 +66,7 @@
 	// Session clock + stale-session check. The rest timer runs its own clock
 	// (see `$lib/stores/restTimer.svelte`), so nothing here drives it.
 	$effect(() => {
-		if (!workout) return;
+		if (!session) return;
 		function tick() {
 			now = browserScheduler.now();
 			checkStaleness();
@@ -82,110 +81,19 @@
 		};
 	});
 
-	async function persist() {
-		if (workout) await saveWorkout(workout);
-	}
-
-	function orderedExercises(w: Workout): WorkoutExercise[] {
-		return [...w.exercises].sort((a, b) => a.order - b.order);
-	}
-
 	function nameFor(we: WorkoutExercise): string {
 		return (we.exerciseId ? map.get(we.exerciseId)?.name : null) ?? 'Deleted exercise';
 	}
 
 	function addExercise(ex: Exercise) {
-		if (!workout) return;
-		const we = newWorkoutExercise(workout.exercises.length, ex.id);
-		we.sets.push(newSet(0));
-		workout.exercises.push(we);
+		session?.addExercise(ex.id);
 		showPicker = false;
 		search = '';
-		persist();
 	}
 
-	function removeExercise(we: WorkoutExercise) {
-		if (!workout) return;
-		workout.exercises = workout.exercises.filter((x) => x.id !== we.id);
-		normalizeSupersets(orderedExercises(workout));
-		persist();
-	}
-
-	function moveExercise(we: WorkoutExercise, direction: -1 | 1) {
-		if (!workout) return;
-		const index = ordered.findIndex((x) => x.id === we.id);
-		const target = index + direction;
-		if (index === -1 || target < 0 || target >= ordered.length) return;
-		const a = ordered[index];
-		const b = ordered[target];
-		[a.order, b.order] = [b.order, a.order];
-		normalizeSupersets(orderedExercises(workout));
-		persist();
-	}
-
-	function moveSet(we: WorkoutExercise, set: SetEntry, direction: -1 | 1) {
-		const index = we.sets.findIndex((s) => s.id === set.id);
-		const target = index + direction;
-		if (index === -1 || target < 0 || target >= we.sets.length) return;
-		const [moved] = we.sets.splice(index, 1);
-		we.sets.splice(target, 0, moved);
-		we.sets.forEach((s, i) => (s.order = i));
-		persist();
-	}
-
-	function hasNext(we: WorkoutExercise): boolean {
-		const index = ordered.findIndex((x) => x.id === we.id);
-		return index !== -1 && index + 1 < ordered.length;
-	}
-
-	function linkWithNext(we: WorkoutExercise) {
-		supersetWithNext(ordered, we);
-		persist();
-	}
-
-	function unlink(we: WorkoutExercise) {
-		leaveSuperset(ordered, we);
-		persist();
-	}
-
-	function addSet(we: WorkoutExercise) {
-		const last = we.sets[we.sets.length - 1];
-		we.sets.push(newSet(we.sets.length, last?.reps ?? 0, last?.weight ?? 0));
-		persist();
-	}
-
-	function removeSet(we: WorkoutExercise, setId: string) {
-		we.sets = we.sets.filter((s) => s.id !== setId);
-		we.sets.forEach((s, i) => (s.order = i));
-		persist();
-	}
-
-	function toggleComplete(we: WorkoutExercise, set: SetEntry) {
-		set.completed = !set.completed;
-		if (set.completed) {
-			set.completedAt = new Date().toISOString();
-			const ex = we.exerciseId ? map.get(we.exerciseId) : undefined;
-			const seconds = ex?.restDuration ?? settings.defaultRestSeconds;
-			restTimer.start(seconds, ex?.name ?? null);
-		} else {
-			set.completedAt = null;
-			restTimer.stop();
-		}
-		persist();
-	}
-
-	function togglePause() {
-		if (!workout) return;
-		const date = Date.now();
-		if (isPaused) {
-			resumeWorkout(workout, date);
-			restTimer.resume(date);
-		} else {
-			pauseWorkout(workout, date);
-			restTimer.pause(date);
-		}
-		now = date;
-		persist();
+	async function togglePause() {
+		await session?.togglePause();
+		now = browserScheduler.now();
 	}
 
 	/** Surfaces the "still working out?" prompt once per session past the stale threshold. */
@@ -201,34 +109,22 @@
 
 	/** Ends a stale session at its last logged set's timestamp rather than the moment it was reopened. */
 	async function endStaleWorkout() {
-		if (!workout) return;
-		await workoutLifecycle.endStale(workout);
+		if (!session) return;
+		await workoutLifecycle.endStale(session.snapshot());
 		goto('/workouts');
 	}
 
-	function setWeight(set: { weight: number }, displayValue: string) {
-		const n = parseFloat(displayValue);
-		set.weight = Number.isFinite(n) ? toPounds(n, unit) : 0;
-		persist();
-	}
-
-	function setReps(set: { reps: number }, value: string) {
-		const n = parseInt(value, 10);
-		set.reps = Number.isFinite(n) ? Math.max(0, n) : 0;
-		persist();
-	}
-
 	async function finish() {
-		if (!workout) return;
-		if (!workout.exercises.length && !confirm('Finish an empty workout?')) return;
-		await workoutLifecycle.finish(workout);
+		if (!session) return;
+		if (!session.workout.exercises.length && !confirm('Finish an empty workout?')) return;
+		await workoutLifecycle.finish(session.snapshot());
 		goto('/workouts');
 	}
 
 	async function discard() {
-		if (!workout) return;
+		if (!session) return;
 		if (!confirm('Discard this workout? This cannot be undone.')) return;
-		await workoutLifecycle.discard(workout);
+		await workoutLifecycle.discard(session.snapshot());
 		goto('/workouts');
 	}
 
@@ -275,10 +171,10 @@
 				{/if}
 				<div class="hstack">
 					<div class="move-btns">
-						<button class="move-btn" disabled={ordered.findIndex((x) => x.id === we.id) === 0}
-							aria-label="Move exercise up" onclick={() => moveExercise(we, -1)}>▲</button>
-						<button class="move-btn" disabled={ordered.findIndex((x) => x.id === we.id) === ordered.length - 1}
-							aria-label="Move exercise down" onclick={() => moveExercise(we, 1)}>▼</button>
+						<button class="move-btn" disabled={session?.indexOf(we.id) === 0}
+							aria-label="Move exercise up" onclick={() => session?.moveExercise(we.id, -1)}>▲</button>
+						<button class="move-btn" disabled={session?.indexOf(we.id) === ordered.length - 1}
+							aria-label="Move exercise down" onclick={() => session?.moveExercise(we.id, 1)}>▼</button>
 					</div>
 					<div class="row-main">
 						<div class="row-title">{nameFor(we)}</div>
@@ -287,11 +183,11 @@
 						{/if}
 					</div>
 					{#if we.supersetGroup}
-						<button class="btn-ghost" onclick={() => unlink(we)}>Unlink</button>
-					{:else if hasNext(we)}
-						<button class="btn-ghost" onclick={() => linkWithNext(we)}>+ Superset</button>
+						<button class="btn-ghost" onclick={() => session?.unlink(we.id)}>Unlink</button>
+					{:else if session?.hasNext(we.id)}
+						<button class="btn-ghost" onclick={() => session?.linkWithNext(we.id)}>+ Superset</button>
 					{/if}
-					<button class="btn-ghost btn-danger" onclick={() => removeExercise(we)}>Remove</button>
+					<button class="btn-ghost btn-danger" onclick={() => session?.removeExercise(we.id)}>Remove</button>
 				</div>
 
 				<div class="sets">
@@ -308,10 +204,7 @@
 							<button
 								class="set-index"
 								title={set.isWarmup ? 'Warm-up set' : 'Working set — tap to mark warm-up'}
-								onclick={() => {
-									set.isWarmup = !set.isWarmup;
-									persist();
-								}}
+								onclick={() => session?.toggleWarmup(we.id, set.id)}
 							>
 								{set.isWarmup ? 'W' : i + 1}
 							</button>
@@ -322,7 +215,7 @@
 								step="any"
 								value={set.weight ? weightValue(set.weight, unit) : ''}
 								placeholder="0"
-								onchange={(e) => setWeight(set, e.currentTarget.value)}
+								onchange={(e) => session?.setWeight(we.id, set.id, e.currentTarget.value, unit)}
 							/>
 							<input
 								type="number"
@@ -330,26 +223,26 @@
 								min="0"
 								value={set.reps || ''}
 								placeholder="0"
-								onchange={(e) => setReps(set, e.currentTarget.value)}
+								onchange={(e) => session?.setReps(we.id, set.id, e.currentTarget.value)}
 							/>
 							<button
 								class="check"
 								class:checked={set.completed}
 								aria-label="Complete set"
-								onclick={() => toggleComplete(we, set)}>✓</button
+								onclick={() => session?.toggleComplete(we.id, set.id)}>✓</button
 							>
 							<div class="move-btns">
 								<button class="move-btn" disabled={i === 0} aria-label="Move set up"
-									onclick={() => moveSet(we, set, -1)}>▲</button>
+									onclick={() => session?.moveSet(we.id, set.id, -1)}>▲</button>
 								<button class="move-btn" disabled={i === we.sets.length - 1} aria-label="Move set down"
-									onclick={() => moveSet(we, set, 1)}>▼</button>
+									onclick={() => session?.moveSet(we.id, set.id, 1)}>▼</button>
 							</div>
-							<button class="set-del" aria-label="Delete set" onclick={() => removeSet(we, set.id)}>✕</button>
+							<button class="set-del" aria-label="Delete set" onclick={() => session?.removeSet(we.id, set.id)}>✕</button>
 						</div>
 					{/each}
 				</div>
 
-				<button class="btn btn-sm btn-block" onclick={() => addSet(we)}>+ Add Set</button>
+				<button class="btn btn-sm btn-block" onclick={() => session?.addSet(we.id)}>+ Add Set</button>
 			</div>
 		{/snippet}
 

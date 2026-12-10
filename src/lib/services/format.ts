@@ -1,4 +1,5 @@
 import type { Workout, WorkoutExercise } from '$lib/types';
+import { sortedByOrder } from './orderedChildren';
 
 /** Locale date like "Mon, Jul 20". */
 export function formatDate(iso: string): string {
@@ -55,6 +56,7 @@ export function totalSets(w: Workout): number {
 	return w.exercises.reduce((n, we) => n + workingSets(we).length, 0);
 }
 
+/** The workout's exercises in display order (a sorted copy). */
 export function orderedExercises(w: Workout): WorkoutExercise[] {
-	return [...w.exercises].sort((a, b) => a.order - b.order);
+	return sortedByOrder(w.exercises);
 }

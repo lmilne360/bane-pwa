@@ -5,7 +5,15 @@
 	import { saveRoutine } from '$lib/db/repository';
 	import type { Routine, RoutineItem, RoutineSet, Exercise } from '$lib/types';
 	import { settings } from '$lib/stores/settings.svelte';
-	import { weightValue, toPounds, UNIT_ABBREVIATION } from '$lib/services/weight';
+	import { weightValue, UNIT_ABBREVIATION } from '$lib/services/weight';
+	import { parseRepsInput, parseWeightInput } from '$lib/services/setFields';
+	import {
+		appendOrdered,
+		lastOrdered,
+		moveOrdered,
+		removeOrdered,
+		sortedByOrder
+	} from '$lib/services/orderedChildren';
 	import { DEFAULT_MIN_REPS, DEFAULT_MAX_REPS, DEFAULT_INCREMENT_POUNDS } from '$lib/services/progressiveOverload';
 	import { CATEGORY_LABELS } from '$lib/types';
 
@@ -33,7 +41,7 @@
 	}
 
 	function ordered(r: Routine): RoutineItem[] {
-		return [...r.items].sort((a, b) => a.order - b.order);
+		return sortedByOrder(r.items);
 	}
 
 	function nameFor(item: RoutineItem): string {
@@ -42,9 +50,9 @@
 
 	function addExercise(ex: Exercise) {
 		if (!routine) return;
-		routine.items.push({
+		appendOrdered(routine.items, {
 			id: crypto.randomUUID(),
-			order: routine.items.length,
+			order: 0,
 			exerciseId: ex.id,
 			repRangeMin: null,
 			repRangeMax: null,
@@ -57,39 +65,22 @@
 	}
 
 	function removeItem(item: RoutineItem) {
-		if (!routine) return;
-		routine.items = routine.items.filter((x) => x.id !== item.id);
-		ordered(routine).forEach((it, i) => (it.order = i));
-		persist();
+		if (routine && removeOrdered(routine.items, item.id)) persist();
 	}
 
 	function moveItem(item: RoutineItem, direction: -1 | 1) {
-		if (!routine) return;
-		const items = ordered(routine);
-		const index = items.findIndex((x) => x.id === item.id);
-		const target = index + direction;
-		if (index === -1 || target < 0 || target >= items.length) return;
-		const a = items[index];
-		const b = items[target];
-		[a.order, b.order] = [b.order, a.order];
-		persist();
+		if (routine && moveOrdered(routine.items, item.id, direction)) persist();
 	}
 
 	function moveSet(item: RoutineItem, set: RoutineSet, direction: -1 | 1) {
-		const index = item.sets.findIndex((s) => s.id === set.id);
-		const target = index + direction;
-		if (index === -1 || target < 0 || target >= item.sets.length) return;
-		const [moved] = item.sets.splice(index, 1);
-		item.sets.splice(target, 0, moved);
-		item.sets.forEach((s, i) => (s.order = i));
-		persist();
+		if (moveOrdered(item.sets, set.id, direction)) persist();
 	}
 
 	function addSet(item: RoutineItem) {
-		const last = item.sets[item.sets.length - 1];
-		item.sets.push({
+		const last = lastOrdered(item.sets);
+		appendOrdered(item.sets, {
 			id: crypto.randomUUID(),
-			order: item.sets.length,
+			order: 0,
 			targetReps: last?.targetReps ?? 8,
 			targetWeight: last?.targetWeight ?? 0
 		});
@@ -97,20 +88,16 @@
 	}
 
 	function removeSet(item: RoutineItem, setId: string) {
-		item.sets = item.sets.filter((s) => s.id !== setId);
-		item.sets.forEach((s, i) => (s.order = i));
-		persist();
+		if (removeOrdered(item.sets, setId)) persist();
 	}
 
 	function setTargetWeight(set: { targetWeight: number }, value: string) {
-		const n = parseFloat(value);
-		set.targetWeight = Number.isFinite(n) ? toPounds(n, unit) : 0;
+		set.targetWeight = parseWeightInput(value, unit);
 		persist();
 	}
 
 	function setTargetReps(set: { targetReps: number }, value: string) {
-		const n = parseInt(value, 10);
-		set.targetReps = Number.isFinite(n) ? Math.max(0, n) : 0;
+		set.targetReps = parseRepsInput(value);
 		persist();
 	}
 
