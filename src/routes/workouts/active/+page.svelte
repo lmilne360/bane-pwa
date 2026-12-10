@@ -2,14 +2,8 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { exercisesStore, exerciseMap } from '$lib/db/queries';
-	import {
-		activeWorkout,
-		newEmptyWorkout,
-		newWorkoutExercise,
-		newSet,
-		saveWorkout,
-		deleteWorkout
-	} from '$lib/db/repository';
+	import { activeWorkout, saveWorkout, deleteWorkout } from '$lib/db/repository';
+	import { newEmptyWorkout, newWorkoutExercise, newSet } from '$lib/services/workoutBuilder';
 	import type { Workout, WorkoutExercise, SetEntry, Exercise } from '$lib/types';
 	import { settings } from '$lib/stores/settings.svelte';
 	import { restTimer } from '$lib/stores/restTimer.svelte';

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { workoutsStore, exercisesStore, exerciseMap } from '$lib/db/queries';
-	import { newEmptyWorkout, saveWorkout, activeWorkout } from '$lib/db/repository';
+	import { saveWorkout, activeWorkout } from '$lib/db/repository';
+	import { newEmptyWorkout } from '$lib/services/workoutBuilder';
 	import { settings } from '$lib/stores/settings.svelte';
 	import { formatDate, workoutDuration, totalSets, totalVolume, orderedExercises } from '$lib/services/format';
 	import { formatVolume } from '$lib/services/weight';

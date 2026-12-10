@@ -1,5 +1,5 @@
 import type { Exercise, Workout } from '$lib/types';
-import { newSet, newWorkoutExercise } from '$lib/db/repository';
+import { newSet, newWorkoutExercise } from '$lib/services/workoutBuilder';
 
 /**
  * CSV export (and import) of workout history, mirroring Bane's native
