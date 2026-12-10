@@ -1,6 +1,11 @@
 import { db } from './db';
 import type { BodyMeasurement, Exercise, Routine, Workout } from '$lib/types';
-import { workoutFromRoutine } from '$lib/services/workoutBuilder';
+
+/**
+ * Plain document persistence. Lifecycle rules for the active workout (start,
+ * finish, discard) live in `./workoutLifecycle`; workout construction in
+ * `$lib/services/workoutBuilder`.
+ */
 
 // MARK: - Exercises
 
@@ -22,12 +27,6 @@ export async function deleteWorkout(id: string): Promise<void> {
 	await db.workouts.delete(id);
 }
 
-/** The single in-progress workout (no `finishedAt`), if any. */
-export async function activeWorkout(): Promise<Workout | undefined> {
-	const all = await db.workouts.toArray();
-	return all.find((w) => !w.finishedAt);
-}
-
 // MARK: - Routines
 
 export async function saveRoutine(routine: Routine): Promise<void> {
@@ -46,17 +45,4 @@ export async function saveMeasurement(m: BodyMeasurement): Promise<void> {
 
 export async function deleteMeasurement(id: string): Promise<void> {
 	await db.measurements.delete(id);
-}
-
-// MARK: - Starting a workout from a routine
-
-/**
- * Builds a workout from a routine, applying double-progression targets from
- * stored history when the routine has it enabled. Pure building lives in
- * `$lib/services/workoutBuilder`; this only fetches the history it needs.
- */
-export async function workoutFromRoutineProgressive(routine: Routine): Promise<Workout> {
-	if (!routine.progressiveOverloadEnabled) return workoutFromRoutine(routine);
-	const history = await db.workouts.toArray();
-	return workoutFromRoutine(routine, history);
 }

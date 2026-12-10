@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { workoutsStore, exercisesStore, exerciseMap } from '$lib/db/queries';
-	import { saveWorkout, activeWorkout } from '$lib/db/repository';
-	import { newEmptyWorkout } from '$lib/services/workoutBuilder';
+	import { workoutLifecycle } from '$lib/db/workoutLifecycle';
 	import { settings } from '$lib/stores/settings.svelte';
 	import { formatDate, workoutDuration, totalSets, totalVolume, orderedExercises } from '$lib/services/format';
 	import { formatVolume } from '$lib/services/weight';
@@ -15,14 +14,9 @@
 	);
 	const active = $derived($workoutsStore.find((w) => !w.finishedAt));
 
+	/** Silently resumes an in-progress workout rather than starting a second one. */
 	async function startEmpty() {
-		const existing = await activeWorkout();
-		if (existing) {
-			goto('/workouts/active');
-			return;
-		}
-		const w = newEmptyWorkout();
-		await saveWorkout(w);
+		await workoutLifecycle.startEmptyOrResume();
 		goto('/workouts/active');
 	}
 

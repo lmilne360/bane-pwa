@@ -2,8 +2,9 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { exercisesStore, exerciseMap } from '$lib/db/queries';
-	import { activeWorkout, saveWorkout, deleteWorkout } from '$lib/db/repository';
-	import { newEmptyWorkout, newWorkoutExercise, newSet } from '$lib/services/workoutBuilder';
+	import { saveWorkout } from '$lib/db/repository';
+	import { workoutLifecycle } from '$lib/db/workoutLifecycle';
+	import { newWorkoutExercise, newSet } from '$lib/services/workoutBuilder';
 	import type { Workout, WorkoutExercise, SetEntry, Exercise } from '$lib/types';
 	import { settings } from '$lib/stores/settings.svelte';
 	import { restTimer } from '$lib/stores/restTimer.svelte';
@@ -14,7 +15,6 @@
 		pauseWorkout,
 		resumeWorkout,
 		isStaleWorkout,
-		lastLoggedSetTimestamp,
 		formatElapsed
 	} from '$lib/services/sessionClock';
 	import { CATEGORY_LABELS } from '$lib/types';
@@ -50,11 +50,10 @@
 	$effect(() => {
 		let cancelled = false;
 		(async () => {
-			let w = await activeWorkout();
-			if (!w && page.url.searchParams.get('new')) {
-				w = newEmptyWorkout();
-				await saveWorkout(w);
-			}
+			// `?new` (the "Start Empty Workout" shortcut) starts one if none is active.
+			const w = page.url.searchParams.get('new')
+				? await workoutLifecycle.startEmptyOrResume()
+				: await workoutLifecycle.active();
 			if (!cancelled) {
 				workout = w ?? null;
 				loading = false;
@@ -203,9 +202,7 @@
 	/** Ends a stale session at its last logged set's timestamp rather than the moment it was reopened. */
 	async function endStaleWorkout() {
 		if (!workout) return;
-		workout.finishedAt = lastLoggedSetTimestamp(workout) ?? workout.startedAt ?? new Date().toISOString();
-		await persist();
-		restTimer.stop();
+		await workoutLifecycle.endStale(workout);
 		goto('/workouts');
 	}
 
@@ -224,17 +221,14 @@
 	async function finish() {
 		if (!workout) return;
 		if (!workout.exercises.length && !confirm('Finish an empty workout?')) return;
-		workout.finishedAt = new Date().toISOString();
-		await persist();
-		restTimer.stop();
+		await workoutLifecycle.finish(workout);
 		goto('/workouts');
 	}
 
 	async function discard() {
 		if (!workout) return;
 		if (!confirm('Discard this workout? This cannot be undone.')) return;
-		await deleteWorkout(workout.id);
-		restTimer.stop();
+		await workoutLifecycle.discard(workout);
 		goto('/workouts');
 	}
 

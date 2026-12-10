@@ -1,13 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { routinesStore, exercisesStore, exerciseMap } from '$lib/db/queries';
-	import {
-		saveRoutine,
-		deleteRoutine,
-		saveWorkout,
-		activeWorkout,
-		workoutFromRoutineProgressive
-	} from '$lib/db/repository';
+	import { saveRoutine, deleteRoutine } from '$lib/db/repository';
+	import { workoutLifecycle } from '$lib/db/workoutLifecycle';
 	import type { Routine } from '$lib/types';
 
 	const map = $derived(exerciseMap($exercisesStore));
@@ -28,14 +23,13 @@
 	}
 
 	async function start(r: Routine) {
-		const existing = await activeWorkout();
-		if (existing && !confirm('A workout is already in progress. Discard it and start this routine?')) {
-			goto('/workouts/active');
-			return;
+		const result = await workoutLifecycle.startFromRoutine(r, { replace: false });
+		if (
+			result.status === 'conflict' &&
+			confirm('A workout is already in progress. Discard it and start this routine?')
+		) {
+			await workoutLifecycle.startFromRoutine(r, { replace: true });
 		}
-		if (existing) await (await import('$lib/db/repository')).deleteWorkout(existing.id);
-		const w = await workoutFromRoutineProgressive(r);
-		await saveWorkout(w);
 		goto('/workouts/active');
 	}
 
