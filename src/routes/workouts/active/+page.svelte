@@ -7,6 +7,7 @@
 	import type { Workout, WorkoutExercise, SetEntry, Exercise } from '$lib/types';
 	import { settings } from '$lib/stores/settings.svelte';
 	import { restTimer } from '$lib/stores/restTimer.svelte';
+	import { browserScheduler } from '$lib/platform/scheduler';
 	import { weightValue, toPounds, UNIT_ABBREVIATION } from '$lib/services/weight';
 	import {
 		elapsedSeconds,
@@ -64,30 +65,22 @@
 		};
 	});
 
-	// Single shared ticker driving both the session clock and the rest timer's
-	// reactive `now` — one interval, not two.
+	// Session clock + stale-session check. The rest timer runs its own clock
+	// (see `$lib/stores/restTimer.svelte`), so nothing here drives it.
 	$effect(() => {
 		if (!workout) return;
 		function tick() {
-			now = Date.now();
-			restTimer.tick(now);
+			now = browserScheduler.now();
 			checkStaleness();
 		}
 		tick();
-		const interval = setInterval(tick, 250);
-		return () => clearInterval(interval);
-	});
-
-	// Recompute immediately on return from background — no catch-up animation.
-	$effect(() => {
-		function onVisibilityChange() {
-			if (document.visibilityState !== 'visible') return;
-			now = Date.now();
-			restTimer.tick(now);
-			checkStaleness();
-		}
-		document.addEventListener('visibilitychange', onVisibilityChange);
-		return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+		const stopInterval = browserScheduler.every(250, tick);
+		// Recompute immediately on return from background — no catch-up animation.
+		const stopWake = browserScheduler.onWake(tick);
+		return () => {
+			stopInterval();
+			stopWake();
+		};
 	});
 
 	async function persist() {

@@ -6,6 +6,7 @@
 	import RestTimerBar from '$lib/components/RestTimerBar.svelte';
 	import { settings } from '$lib/stores/settings.svelte';
 	import { syncReminders } from '$lib/services/reminders';
+	import { browserScheduler } from '$lib/platform/scheduler';
 
 	let { children } = $props();
 
@@ -19,9 +20,7 @@
 
 	onMount(() => {
 		checkReminder();
-		document.addEventListener('visibilitychange', () => {
-			if (document.visibilityState === 'visible') checkReminder();
-		});
+		return browserScheduler.onWake(checkReminder);
 	});
 </script>
 
