@@ -13,6 +13,7 @@
 
 import { db as defaultDb, type BaneDB } from './db';
 import type { Routine, Workout } from '$lib/types';
+import { toPlain } from './repository';
 import { newEmptyWorkout, workoutFromRoutine } from '$lib/services/workoutBuilder';
 import { lastLoggedSetTimestamp } from '$lib/services/sessionClock';
 import { restTimer } from '$lib/stores/restTimer.svelte';
@@ -49,7 +50,7 @@ export function createWorkoutLifecycle({
 	}
 
 	async function save(workout: Workout): Promise<void> {
-		await db.workouts.put(structuredClone(workout));
+		await db.workouts.put(toPlain(workout));
 	}
 
 	return {
@@ -92,7 +93,7 @@ export function createWorkoutLifecycle({
 
 		/** Finishes `workout` now, persisting its final state. Returns the stored copy. */
 		async finish(workout: Workout): Promise<Workout> {
-			const finished = { ...structuredClone(workout), finishedAt: now().toISOString() };
+			const finished = { ...toPlain(workout), finishedAt: now().toISOString() };
 			await save(finished);
 			onSessionEnded();
 			return finished;
@@ -103,7 +104,7 @@ export function createWorkoutLifecycle({
 		 * moment it was reopened. Returns the stored copy.
 		 */
 		async endStale(workout: Workout): Promise<Workout> {
-			const finished = { ...structuredClone(workout), finishedAt: staleFinishTime(workout, now()) };
+			const finished = { ...toPlain(workout), finishedAt: staleFinishTime(workout, now()) };
 			await save(finished);
 			onSessionEnded();
 			return finished;
